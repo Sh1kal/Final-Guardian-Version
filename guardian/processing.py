@@ -23,6 +23,51 @@ class ProcessingError(Exception):
 TIMESTAMP_FIELDS = ["@timestamp", "timestamp", "time", "start_time", "SystemTime"]
 
 
+def is_processable_jsonl(filepath: str) -> bool:
+    """Skip very large JSONL files that can exhaust memory during CSV generation."""
+    max_bytes = config.MAX_JSONL_PROCESS_SIZE_MB * 1024 * 1024
+    try:
+        size = os.path.getsize(filepath)
+    except OSError:
+        return False
+
+    if size > max_bytes:
+        logger.warning(
+            "Skipping oversized JSONL artifact %s (%d bytes > %d bytes)",
+            filepath,
+            size,
+            max_bytes,
+        )
+        return False
+
+    return True
+
+
+def resolve_artifact_path(case_dir: str, file_info: dict) -> str:
+    """
+    Resolve an artifact path from current or older persisted metadata.
+    Older case_meta.json files only stored filenames, so fall back to walking extracted/.
+    """
+    path = file_info.get("path", "")
+    if path and os.path.isfile(path):
+        return path
+
+    extract_dir = os.path.join(case_dir, "extracted")
+    rel_path = file_info.get("rel_path", "")
+    if rel_path:
+        candidate = os.path.join(extract_dir, rel_path)
+        if os.path.isfile(candidate):
+            return candidate
+
+    filename = file_info.get("filename", "")
+    if filename and os.path.isdir(extract_dir):
+        for root, dirs, files in os.walk(extract_dir):
+            if filename in files:
+                return os.path.join(root, filename)
+
+    return ""
+
+
 def find_timestamp(record: dict) -> str:
     """
     Extract the best timestamp from a record.
@@ -91,12 +136,14 @@ def generate_unified_timeline(case_dir: str, artifacts: dict) -> str:
             continue  # Log files are not JSONL, skip for timeline
 
         for file_info in files:
-            filepath = file_info.get("path", "")
+            filepath = resolve_artifact_path(case_dir, file_info)
             filename = file_info.get("filename", "")
 
             if not filepath or not os.path.isfile(filepath):
                 continue
             if not filename.endswith(".jsonl"):
+                continue
+            if not is_processable_jsonl(filepath):
                 continue
 
             records = parse_jsonl_file(filepath)
@@ -163,12 +210,14 @@ def generate_per_artifact_csvs(case_dir: str, artifacts: dict) -> list:
             continue
 
         for file_info in files:
-            filepath = file_info.get("path", "")
+            filepath = resolve_artifact_path(case_dir, file_info)
             filename = file_info.get("filename", "")
 
             if not filepath or not os.path.isfile(filepath):
                 continue
             if not filename.endswith(".jsonl"):
+                continue
+            if not is_processable_jsonl(filepath):
                 continue
 
             records = parse_jsonl_file(filepath)

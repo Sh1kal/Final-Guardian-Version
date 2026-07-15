@@ -75,11 +75,13 @@ def export_case_for_kuiper(case_dir: str, case_id: str) -> str:
         # Add raw JSONL artifacts (excludes huge file_list.jsonl)
         extract_dir = os.path.join(case_dir, "extracted")
         if os.path.isdir(extract_dir):
-            for fname in os.listdir(extract_dir):
-                fpath = os.path.join(extract_dir, fname)
-                if (os.path.isfile(fpath) and fname.endswith(".jsonl")
-                        and os.path.getsize(fpath) < 10 * 1024 * 1024):  # Skip files > 10MB
-                    zf.write(fpath, f"artifacts/{fname}")
+            for root, dirs, files in os.walk(extract_dir):
+                for fname in files:
+                    fpath = os.path.join(root, fname)
+                    rel_path = os.path.relpath(fpath, extract_dir)
+                    if (fname.endswith(".jsonl")
+                            and os.path.getsize(fpath) < 1000 * 1024 * 1024):  # Skip files > 1GB
+                        zf.write(fpath, os.path.join("artifacts", rel_path))
 
     logger.info(f"Case export created: {export_path}")
     return export_path

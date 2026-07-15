@@ -7,6 +7,7 @@ import uuid
 import zipfile
 import shutil
 import logging
+import subprocess
 from datetime import datetime
 
 from . import config
@@ -27,22 +28,44 @@ def validate_zip(file_path: str) -> dict:
     if not os.path.isfile(file_path):
         raise IngestError(f"File not found: {file_path}")
 
-    if not zipfile.is_zipfile(file_path):
-        raise IngestError("Uploaded file is not a valid ZIP archive")
-
-    # Check for path traversal attacks
-    with zipfile.ZipFile(file_path, "r") as zf:
-        for member in zf.namelist():
-            # Reject absolute paths or parent directory references
-            if member.startswith("/") or ".." in member:
-                raise IngestError(
-                    f"ZIP contains unsafe path: {member}"
-                )
-
-        # Gather metadata
-        jsonl_files = [n for n in zf.namelist() if n.endswith(".jsonl")]
-        log_files = [n for n in zf.namelist() if "logs/" in n and not n.endswith("/")]
-        total_files = len(zf.namelist())
+    # Check for path traversal attacks and gather metadata
+    jsonl_files = []
+    log_files = []
+    total_files = 0
+    try:
+        if not zipfile.is_zipfile(file_path):
+            raise Exception("Not recognized as ZIP by zipfile module")
+            
+        with zipfile.ZipFile(file_path, "r") as zf:
+            for member in zf.namelist():
+                # Reject absolute paths or parent directory references
+                if member.startswith("/") or ".." in member:
+                    raise IngestError(f"ZIP contains unsafe path: {member}")
+            
+            # Gather metadata
+            jsonl_files = [n for n in zf.namelist() if n.endswith(".jsonl")]
+            log_files = [n for n in zf.namelist() if "logs/" in n and not n.endswith("/")]
+            total_files = len(zf.namelist())
+    except Exception as e:
+        logger.warning(f"zipfile validation failed ({e}), attempting 7z fallback for validation...")
+        try:
+            p = subprocess.Popen(["7z", "l", file_path], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            stdout, stderr = p.communicate()
+            if p.returncode != 0:
+                raise IngestError("Uploaded file is not a valid archive (7z validation failed)")
+            
+            # Very basic parsing of 7z list output to find jsonl and log files
+            output = stdout.decode('utf-8', errors='ignore')
+            lines = output.split('\n')
+            for line in lines:
+                if " .jsonl" in line or line.endswith(".jsonl"):
+                    jsonl_files.append(line)
+                if "logs/" in line or line.endswith(".log"):
+                    log_files.append(line)
+                if "...." not in line and "-" not in line:
+                    total_files += 1 # rough estimate
+        except Exception as seven_zip_err:
+            raise IngestError(f"Validation error: {e} ; 7z validation failed: {seven_zip_err}")
 
     return {
         "total_files": total_files,
@@ -93,10 +116,20 @@ def extract_zip(zip_path: str, case_dir: str) -> dict:
     try:
         with zipfile.ZipFile(zip_path, "r") as zf:
             zf.extractall(extract_dir)
-    except zipfile.BadZipFile as e:
-        raise IngestError(f"Failed to extract ZIP: {e}")
-    except Exception as e:
-        raise IngestError(f"Extraction error: {e}")
+    except Exception as zip_err:
+        try:
+            logger.warning(f"Zipfile failed ({zip_err}), falling back to 7z...")
+            p = subprocess.Popen(
+                ["7z", "x", zip_path, "-o" + extract_dir, "-y"],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE
+            )
+            stdout, stderr = p.communicate()
+            if p.returncode != 0:
+                err_msg = stderr.decode('utf-8', errors='ignore') if stderr else stdout.decode('utf-8', errors='ignore')
+                raise IngestError(f"7z extraction failed: {err_msg}")
+        except Exception as seven_zip_err:
+            raise IngestError(f"Extraction error: {zip_err} ; 7z fallback failed: {seven_zip_err}")
 
     # Catalog what was extracted
     artifacts = catalog_artifacts(extract_dir)

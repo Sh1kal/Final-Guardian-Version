@@ -10,3 +10,8 @@ data/
 hayabusa-2.8.0-all-platforms/
 Execution/
 gui/zircogui.zip
+
+__pycache__/
+*.pyc
+.codex
+pfe.txt

@@ -25,11 +25,12 @@ MONGO_URI = os.environ.get("GUARDIAN_MONGO_URI", "mongodb://localhost:27017/")
 MONGO_DB_NAME = os.environ.get("GUARDIAN_MONGO_DB", "guardian")
 
 # Kuiper
-KUIPER_URL = os.environ.get("GUARDIAN_KUIPER_URL", "http://localhost:9000")
+KUIPER_URL = os.environ.get("GUARDIAN_KUIPER_URL", "https://localhost")
 
 # Flask
 SECRET_KEY = os.environ.get("GUARDIAN_SECRET_KEY", "guardian-secret-change-me")
 MAX_UPLOAD_SIZE_MB = int(os.environ.get("GUARDIAN_MAX_UPLOAD_MB", "500"))
+MAX_JSONL_PROCESS_SIZE_MB = int(os.environ.get("GUARDIAN_MAX_JSONL_PROCESS_MB", "1000"))
 ALLOWED_EXTENSIONS = {".zip"}
 
 # Fennec artifact categories (known JSONL file types from Fennec)

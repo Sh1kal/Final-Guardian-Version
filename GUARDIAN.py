@@ -122,7 +122,11 @@ def persist_case_meta(case_meta: dict):
                 safe_artifacts = {}
                 for cat, files in v.items():
                     safe_artifacts[cat] = [
-                        {"filename": f.get("filename", ""), "size_bytes": f.get("size_bytes", 0)}
+                        {
+                            "filename": f.get("filename", ""),
+                            "rel_path": f.get("rel_path", ""),
+                            "size_bytes": f.get("size_bytes", 0),
+                        }
                         for f in files
                     ]
                 safe_meta[k] = safe_artifacts
